@@ -78,6 +78,7 @@ export const ImportApplicationsResultSchema = z.discriminatedUnion('status', [
 export const ExportApplicationsResultSchema = z.discriminatedUnion('status', [
   z.object({ status: z.literal('success'), path: z.string() }),
   z.object({ status: z.literal('cancelled') }),
+  z.object({ status: z.literal('error'), errors: z.array(z.string()) }),
 ]);
 
 // Type exports

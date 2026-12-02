@@ -1,18 +1,11 @@
 import { singleton, inject } from 'tsyringe';
 import { net, dialog } from 'electron';
-import fs from 'node:fs';
+import fs from 'node:fs/promises';
 import * as YAML from 'yaml';
-import ajvPkg from 'ajv';
-import type { ErrorObject } from 'ajv';
-
-// `ajv`'s CJS default export doesn't resolve to a construct signature under
-// this project's NodeNext + esModuleInterop combination — cast through the
-// real runtime shape (verified: `import('ajv')` yields `{ default: Ajv }`).
-const Ajv = ajvPkg as unknown as typeof import('ajv').default;
 import { z } from 'zod';
 import { SecureHttpClient } from '../../lib/httpClient.js';
 import { ConfigStore } from './config.store.js';
-import { LaunchpadConfigSchema } from '@app/shared';
+import { ApplicationInstanceSchema } from '@app/shared';
 import type {
   ApplicationInstance,
   LaunchpadConfig,
@@ -21,10 +14,42 @@ import type {
   ExportApplicationsResult,
 } from '@app/shared';
 
-// Ajv's default meta-schema is draft-07; ask zod to target that instead of
-// its draft-2020-12 default so `Ajv.compile` doesn't reject the $schema.
-const applicationsJsonSchema = z.toJSONSchema(LaunchpadConfigSchema, { target: 'draft-07' });
-const validateLaunchpadConfig = new Ajv().compile(applicationsJsonSchema);
+// Imported files are untrusted: http(s) URLs only, unique ids.
+const ImportedConfigSchema = z.object({
+  applications: z
+    .array(
+      ApplicationInstanceSchema.extend({
+        id: z.string().min(1),
+        url: z.string().refine(
+          (value) => {
+            try {
+              const { protocol } = new URL(value);
+              return protocol === 'http:' || protocol === 'https:';
+            } catch {
+              return false;
+            }
+          },
+          { message: 'must be a valid http(s) URL' }
+        ),
+      })
+    )
+    .superRefine((apps, ctx) => {
+      const seen = new Set<string>();
+      apps.forEach((app, index) => {
+        if (seen.has(app.id)) {
+          ctx.addIssue({
+            code: 'custom',
+            path: [index, 'id'],
+            message: `duplicate id '${app.id}'`,
+          });
+        }
+        seen.add(app.id);
+      });
+    }),
+});
+
+const errorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error ? error.message : fallback;
 
 @singleton()
 export class ConfigService {
@@ -151,8 +176,12 @@ export class ConfigService {
       return { status: 'cancelled' };
     }
 
-    const content = YAML.stringify({ applications: this.store.getApplications() });
-    fs.writeFileSync(filePath, content);
+    try {
+      const content = YAML.stringify({ applications: this.store.getApplications() });
+      await fs.writeFile(filePath, content);
+    } catch (error) {
+      return { status: 'error', errors: [errorMessage(error, 'Could not write file')] };
+    }
 
     return { status: 'success', path: filePath };
   }
@@ -169,20 +198,21 @@ export class ConfigService {
 
     let parsed: unknown;
     try {
-      parsed = YAML.parse(fs.readFileSync(filePaths[0], 'utf-8'));
+      parsed = YAML.parse(await fs.readFile(filePaths[0], 'utf-8'));
     } catch (error) {
-      const message = error instanceof Error ? error.message : 'Unknown YAML parse error';
-      return { status: 'error', errors: [message] };
+      return { status: 'error', errors: [errorMessage(error, 'Could not read or parse file')] };
     }
 
-    if (!validateLaunchpadConfig(parsed)) {
-      const errors = (validateLaunchpadConfig.errors ?? []).map(
-        (err: ErrorObject) => `${err.instancePath || 'applications'} ${err.message}`
+    const result = ImportedConfigSchema.safeParse(parsed);
+    if (!result.success) {
+      const errors = result.error.issues.map(
+        (issue) =>
+          `${['applications', ...issue.path.slice(1)].join('.') || 'applications'}: ${issue.message}`
       );
       return { status: 'error', errors };
     }
 
-    const imported = (parsed as LaunchpadConfig).applications;
+    const imported = result.data.applications;
     const existing = this.store.getApplications();
     const merged = [...existing];
 

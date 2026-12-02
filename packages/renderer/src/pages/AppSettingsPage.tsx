@@ -227,6 +227,14 @@ export const AppSettingsPage = () => {
           <Text>Exported to {exportState.value.path}</Text>
         </Box>
       )}
+      {exportState.value?.status === 'error' && !exportState.loading && (
+        <Box pad="small" background="status-error" margin={{ bottom: 'small' }}>
+          <Text weight="bold">Export failed:</Text>
+          {exportState.value.errors.map((error, index) => (
+            <Text key={index}>• {error}</Text>
+          ))}
+        </Box>
+      )}
       {exportState.error && (
         <Box pad="small" background="status-error" margin={{ bottom: 'small' }}>
           <Text>Error exporting: {exportState.error.message}</Text>
