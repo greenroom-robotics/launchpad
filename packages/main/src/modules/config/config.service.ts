@@ -168,7 +168,7 @@ export class ConfigService {
 
   async exportApplications(): Promise<ExportApplicationsResult> {
     const { canceled, filePath } = await dialog.showSaveDialog({
-      defaultPath: 'launchpad-applications.yaml',
+      defaultPath: `launchpad-applications-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}.yaml`,
       filters: [{ name: 'YAML', extensions: ['yaml', 'yml'] }],
     });
 
