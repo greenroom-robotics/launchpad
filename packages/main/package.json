@@ -24,7 +24,9 @@
     "electron-trpc-experimental": "1.0.0-alpha.1",
     "electron-updater": "6.6.2",
     "reflect-metadata": "^0.2.2",
-    "tsyringe": "^4.10.0"
+    "tsyringe": "^4.10.0",
+    "yaml": "^2.9.0",
+    "zod": "^4.4.3"
   },
   "devDependencies": {
     "@app/electron-versions": "*",
